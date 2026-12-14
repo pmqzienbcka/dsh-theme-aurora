@@ -483,17 +483,6 @@ window.__ModuleLoader__.load({
       return element
     }
 
-    /** Class prefix of the layout's CSS modules, read from its own sheet. */
-    function layoutPrefix() {
-      for (const sheet of document.querySelectorAll('style[data-plugin-css]')) {
-        const id = sheet.getAttribute('data-plugin-css') || ''
-        if (!id.endsWith('AppFrame.module.css')) continue
-        const match = /\.([A-Za-z0-9_-]+)_frame\b/.exec(sheet.textContent || '')
-        if (match) return match[1]
-      }
-      return null
-    }
-
     /**
      * The panel inside a column usually paints its own opaque background,
      * which would hide the column's image. Find that one cover (the first
@@ -527,12 +516,31 @@ window.__ModuleLoader__.load({
       return walk(root, 0)
     }
 
+    /**
+     * Layout columns are found by the class *suffix* their CSS modules keep
+     * stable (`_centerCol`, `_sidebarCol`, `_frame`), never by the hash in
+     * front of it and never through the layout's stylesheet.
+     *
+     * The 0.3.0 client stopped injecting package CSS as
+     * `<style data-plugin-css>` (the loader applies `meta.stylesheets`
+     * instead). The previous discovery parsed that stylesheet's text to learn
+     * the prefix, so it found nothing on the new client and the whole theme
+     * silently turned itself off.
+     */
+    let discoveryWarned = false
+
     function discoverSurfaces() {
-      const prefix = layoutPrefix()
-      if (!prefix) return { center: null, sidebar: null, frame: null }
-      const frame = document.querySelector('.' + prefix + '_frame')
-      const center = document.querySelector('.' + prefix + '_centerCol')
-      const sidebar = document.querySelector('.' + prefix + '_sidebarCol')
+      const center = document.querySelector('[class*="_centerCol"]')
+      const sidebar = document.querySelector('[class*="_sidebarCol"]')
+      const frame = (center && center.closest('[class*="_frame"]'))
+        || document.querySelector('[class*="_frame"]')
+      if (!center || !frame) {
+        if (!discoveryWarned) {
+          discoveryWarned = true
+          console.error('[aurora] layout columns not found; the theme stays inactive on this client build')
+        }
+        return { center: null, sidebar: null, frame: null }
+      }
       for (const [name, element] of [['center', center], ['sidebar', sidebar], ['frame', frame]]) {
         if (!element) continue
         if (element.getAttribute('data-aurora-surface') !== name) {
